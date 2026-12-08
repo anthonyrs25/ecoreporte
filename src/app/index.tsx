@@ -1,39 +1,46 @@
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import ReporteItem from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
 import {
-  cambiarEstado, CATEGORIAS, contarPendientes, crearReporte, eliminarReporte,
+  cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
   listarReportes, validarReporte, type Categoria, type Reporte,
 } from '@/db/reportes';
+import { guardarFiltro, obtenerFiltro } from '@/storage/filtro';
 import { obtenerPerfil } from '@/storage/perfil';
 
 export default function ReportesScreen() {
   const db = useSQLiteContext();
   const [reportes, setReportes] = useState<Reporte[]>([]);
-  const [pendientes, setPendientes] = useState(0);
+  const [filtro, setFiltro] = useState<Categoria | null>(null);
   const [titulo, setTitulo] = useState('');
   const [categoria, setCategoria] = useState<Categoria | null>(null);
   const [barrio, setBarrio] = useState('');
   const [mensajeError, setMensajeError] = useState('');
 
   const cargar = useCallback(async () => {
-    setReportes(await listarReportes(db));
-    setPendientes(await contarPendientes(db));
-  }, [db]);
+    setReportes(filtro ? await listarPorCategoria(db, filtro) : await listarReportes(db));
+  }, [db, filtro]);
 
-  // Cada vez que entras a esta pestaña: recarga la lista y precarga el barrio del perfil
+  // Cada vez que cambia el filtro, se recarga la lista
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  // Al entrar a la pestaña: recupera el filtro guardado y el barrio del perfil
   useFocusEffect(
     useCallback(() => {
-      cargar();
+      obtenerFiltro().then(setFiltro);
       obtenerPerfil().then((p) => {
         if (p.barrio) setBarrio(p.barrio);
       });
-    }, [cargar])
+    }, [])
   );
+
+  const pendientes = reportes.filter((r) => !r.resuelto).length;
 
   async function guardar() {
     const datos = { titulo, categoria: categoria as Categoria, barrio };
@@ -68,6 +75,11 @@ export default function ReportesScreen() {
     ]);
   }
 
+  async function elegirFiltro(f: Categoria | null) {
+    await guardarFiltro(f); // 1. guardar en el disco
+    setFiltro(f);           // 2. refrescar el estado
+  }
+
   return (
     <View style={styles.contenedor}>
       <View style={styles.formulario}>
@@ -97,6 +109,27 @@ export default function ReportesScreen() {
         </Pressable>
       </View>
 
+      <Text style={styles.subtitulo}>Filtrar lista</Text>
+      <View style={styles.chips}>
+        <Pressable
+          onPress={() => elegirFiltro(null)}
+          style={[styles.chip, filtro === null && styles.chipActivo]}
+        >
+          <Text style={filtro === null ? styles.textoChipActivo : styles.textoChip}>Todas</Text>
+        </Pressable>
+        {CATEGORIAS.map((c) => (
+          <Pressable
+            key={c.valor}
+            onPress={() => elegirFiltro(c.valor)}
+            style={[styles.chip, filtro === c.valor && styles.chipActivo]}
+          >
+            <Text style={filtro === c.valor ? styles.textoChipActivo : styles.textoChip}>
+              {c.icono} {c.etiqueta}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
       <Text style={styles.resumen}>
         {reportes.length} reportes · {pendientes} pendientes
       </Text>
@@ -107,7 +140,11 @@ export default function ReportesScreen() {
         renderItem={({ item }) => (
           <ReporteItem reporte={item} onAlternar={alternar} onEliminar={confirmarEliminar} />
         )}
-        ListEmptyComponent={<Text style={styles.vacio}>Aún no hay reportes.</Text>}
+        ListEmptyComponent={
+          <Text style={styles.vacio}>
+            {filtro ? 'No hay reportes en esta categoría.' : 'Aún no hay reportes.'}
+          </Text>
+        }
         contentContainerStyle={{ paddingBottom: 24 }}
       />
     </View>
@@ -135,6 +172,7 @@ const styles = StyleSheet.create({
   error: { color: Colores.error },
   boton: { backgroundColor: Colores.primario, borderRadius: 8, padding: 12, alignItems: 'center' },
   textoBoton: { color: '#FFFFFF', fontWeight: 'bold' },
+  subtitulo: { marginTop: 16, marginBottom: 8, fontWeight: '600', color: Colores.texto },
   resumen: { marginVertical: 12, color: Colores.textoSuave },
   vacio: { textAlign: 'center', color: Colores.textoSuave, marginTop: 24 },
 });

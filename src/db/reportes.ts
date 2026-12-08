@@ -42,6 +42,19 @@ export async function listarReportes(db: SQLiteDatabase): Promise<Reporte[]> {
   return filas.map(aReporte);
 }
 
+// READ filtrado por categoría
+
+export async function listarPorCategoria(
+  db: SQLiteDatabase,
+  categoria: Categoria
+): Promise<Reporte[]> {
+  const filas = await db.getAllAsync<FilaReporte>(
+    'SELECT * FROM reportes WHERE categoria = ? ORDER BY resuelto ASC, id DESC',
+    categoria
+  );
+  return filas.map(aReporte);
+}
+
 // CREATE (¡siempre con parámetros ?, nunca concatenando texto!)
 export async function crearReporte(db: SQLiteDatabase, datos: NuevoReporte): Promise<number> {
   const error = validarReporte(datos);
