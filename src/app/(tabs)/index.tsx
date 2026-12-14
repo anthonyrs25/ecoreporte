@@ -7,8 +7,8 @@ import ReporteItem from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
 import { useSesion } from '@/context/SesionContext';
 import {
-    cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
-    listarReportes, validarReporte, type Categoria, type Reporte,
+  cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
+  listarReportes, validarReporte, type Categoria, type Reporte,
 } from '@/db/reportes';
 import { guardarFiltro, obtenerFiltro } from '@/storage/filtro';
 import { obtenerPerfil } from '@/storage/perfil';
@@ -24,16 +24,26 @@ export default function ReportesScreen() {
   const [barrio, setBarrio] = useState('');
   const [mensajeError, setMensajeError] = useState('');
 
-  const cargar = useCallback(async () => {
-    setReportes(
-      filtro ? await listarPorCategoria(db, usuarioId, filtro) : await listarReportes(db, usuarioId)
-    );
-  }, [db, usuarioId, filtro]);
+  const consultar = useCallback(
+    () => (filtro ? listarPorCategoria(db, usuarioId, filtro) : listarReportes(db, usuarioId)),
+    [db, usuarioId, filtro]
+  );
 
-  // Cada vez que cambia el filtro, se recarga la lista
+  // Recarga cuando cambia el filtro; descarta respuestas de un filtro anterior
   useEffect(() => {
-    cargar();
-  }, [cargar]);
+    let vigente = true;
+    consultar().then((lista) => {
+      if (vigente) setReportes(lista);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [consultar]);
+
+  // Después de crear, marcar o eliminar
+  async function cargar() {
+    setReportes(await consultar());
+  }
 
   // Al entrar a la pestaña: recupera el filtro y el barrio del perfil de este usuario
   useFocusEffect(
