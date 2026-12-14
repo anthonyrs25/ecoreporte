@@ -1,15 +1,16 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-// Versión actual del esquema. Súbela cuando cambies las tablas.
-const VERSION_BD = 1;
+// Versión actual del esquema. Súbela cada vez que cambies las tablas.
+const VERSION_BD = 2;
 
 export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
   const fila = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  const versionActual = fila?.user_version ?? 0;
+  let versionActual = fila?.user_version ?? 0;
 
   if (versionActual >= VERSION_BD) return; // ya está al día
 
-  if (versionActual === 0) {
+  // Versión 1 · Semana 7: tabla de reportes
+  if (versionActual < 1) {
     await db.execAsync(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS reportes (
@@ -21,6 +22,28 @@ export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
         creado_en  TEXT    NOT NULL
       );
     `);
+    versionActual = 1;
+  }
+
+  // Versión 2 · Semana 8: usuarios, sesiones y dueño de cada reporte
+  if (versionActual < 2) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS usuarios (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre     TEXT NOT NULL,
+        correo     TEXT NOT NULL UNIQUE,
+        hash       TEXT NOT NULL,
+        sal        TEXT NOT NULL,
+        creado_en  TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sesiones (
+        token      TEXT PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        expira_en  TEXT NOT NULL
+      );
+      ALTER TABLE reportes ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id);
+    `);
+    versionActual = 2;
   }
 
   await db.execAsync(`PRAGMA user_version = ${VERSION_BD}`);

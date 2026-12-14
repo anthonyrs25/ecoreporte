@@ -17,6 +17,7 @@ type FilaReporte = {
   barrio: string;
   resuelto: number;
   creado_en: string;
+  usuario_id: number | null;
 };
 
 // Así la usa la app (resuelto es boolean)
@@ -34,54 +35,68 @@ export function validarReporte(datos: NuevoReporte): string | null {
   return null;
 }
 
-// READ
-export async function listarReportes(db: SQLiteDatabase): Promise<Reporte[]> {
+// READ: solo los reportes del usuario que consulta
+export async function listarReportes(db: SQLiteDatabase, usuarioId: number): Promise<Reporte[]> {
   const filas = await db.getAllAsync<FilaReporte>(
-    'SELECT * FROM reportes ORDER BY resuelto ASC, id DESC'
+    'SELECT * FROM reportes WHERE usuario_id = ? ORDER BY resuelto ASC, id DESC',
+    usuarioId
   );
   return filas.map(aReporte);
 }
 
 // READ filtrado por categoría
-
 export async function listarPorCategoria(
   db: SQLiteDatabase,
+  usuarioId: number,
   categoria: Categoria
 ): Promise<Reporte[]> {
   const filas = await db.getAllAsync<FilaReporte>(
-    'SELECT * FROM reportes WHERE categoria = ? ORDER BY resuelto ASC, id DESC',
+    'SELECT * FROM reportes WHERE usuario_id = ? AND categoria = ? ORDER BY resuelto ASC, id DESC',
+    usuarioId,
     categoria
   );
   return filas.map(aReporte);
 }
 
-// CREATE (¡siempre con parámetros ?, nunca concatenando texto!)
-export async function crearReporte(db: SQLiteDatabase, datos: NuevoReporte): Promise<number> {
+// CREATE: el reporte queda a nombre del usuario
+export async function crearReporte(db: SQLiteDatabase, usuarioId: number, datos: NuevoReporte): Promise<number> {
   const error = validarReporte(datos);
   if (error) throw new Error(error);
   const resultado = await db.runAsync(
-    'INSERT INTO reportes (titulo, categoria, barrio, creado_en) VALUES (?, ?, ?, ?)',
+    'INSERT INTO reportes (titulo, categoria, barrio, creado_en, usuario_id) VALUES (?, ?, ?, ?, ?)',
     datos.titulo.trim(),
     datos.categoria,
     datos.barrio.trim(),
-    new Date().toISOString()
+    new Date().toISOString(),
+    usuarioId
   );
   return resultado.lastInsertRowId;
 }
 
-// UPDATE
-export async function cambiarEstado(db: SQLiteDatabase, id: number, resuelto: boolean): Promise<void> {
-  await db.runAsync('UPDATE reportes SET resuelto = ? WHERE id = ?', resuelto ? 1 : 0, id);
+// UPDATE: solo el dueño puede cambiar su reporte
+export async function cambiarEstado(
+  db: SQLiteDatabase,
+  usuarioId: number,
+  id: number,
+  resuelto: boolean
+): Promise<void> {
+  await db.runAsync(
+    'UPDATE reportes SET resuelto = ? WHERE id = ? AND usuario_id = ?',
+    resuelto ? 1 : 0,
+    id,
+    usuarioId
+  );
 }
 
-// DELETE
-export async function eliminarReporte(db: SQLiteDatabase, id: number): Promise<void> {
-  await db.runAsync('DELETE FROM reportes WHERE id = ?', id);
+// DELETE: solo el dueño puede borrar
+export async function eliminarReporte(db: SQLiteDatabase, usuarioId: number, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM reportes WHERE id = ? AND usuario_id = ?', id, usuarioId);
 }
 
-export async function contarPendientes(db: SQLiteDatabase): Promise<number> {
+export async function contarPendientes(db: SQLiteDatabase, usuarioId: number): Promise<number> {
   const fila = await db.getFirstAsync<{ total: number }>(
-    'SELECT COUNT(*) AS total FROM reportes WHERE resuelto = 0'
+    'SELECT COUNT(*) AS total FROM reportes WHERE resuelto = 0 AND usuario_id = ?',
+    usuarioId
   );
   return fila?.total ?? 0;
 }
