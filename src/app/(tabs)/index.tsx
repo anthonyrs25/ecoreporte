@@ -5,15 +5,18 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'r
 
 import ReporteItem from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
+import { useSesion } from '@/context/SesionContext';
 import {
-  cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
-  listarReportes, validarReporte, type Categoria, type Reporte,
+    cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
+    listarReportes, validarReporte, type Categoria, type Reporte,
 } from '@/db/reportes';
 import { guardarFiltro, obtenerFiltro } from '@/storage/filtro';
 import { obtenerPerfil } from '@/storage/perfil';
 
 export default function ReportesScreen() {
   const db = useSQLiteContext();
+  const { usuario } = useSesion();
+  const usuarioId = usuario?.id ?? 0;
   const [reportes, setReportes] = useState<Reporte[]>([]);
   const [filtro, setFiltro] = useState<Categoria | null>(null);
   const [titulo, setTitulo] = useState('');
@@ -22,22 +25,24 @@ export default function ReportesScreen() {
   const [mensajeError, setMensajeError] = useState('');
 
   const cargar = useCallback(async () => {
-    setReportes(filtro ? await listarPorCategoria(db, filtro) : await listarReportes(db));
-  }, [db, filtro]);
+    setReportes(
+      filtro ? await listarPorCategoria(db, usuarioId, filtro) : await listarReportes(db, usuarioId)
+    );
+  }, [db, usuarioId, filtro]);
 
   // Cada vez que cambia el filtro, se recarga la lista
   useEffect(() => {
     cargar();
   }, [cargar]);
 
-  // Al entrar a la pestaña: recupera el filtro guardado y el barrio del perfil
+  // Al entrar a la pestaña: recupera el filtro y el barrio del perfil de este usuario
   useFocusEffect(
     useCallback(() => {
       obtenerFiltro().then(setFiltro);
-      obtenerPerfil().then((p) => {
+      obtenerPerfil(usuarioId).then((p) => {
         if (p.barrio) setBarrio(p.barrio);
       });
-    }, [])
+    }, [usuarioId])
   );
 
   const pendientes = reportes.filter((r) => !r.resuelto).length;
@@ -49,7 +54,7 @@ export default function ReportesScreen() {
       setMensajeError(error);
       return;
     }
-    await crearReporte(db, datos); // 1. guardar en el disco
+    await crearReporte(db, usuarioId, datos); // 1. guardar en el disco
     setTitulo('');
     setCategoria(null);
     setMensajeError('');
@@ -57,7 +62,7 @@ export default function ReportesScreen() {
   }
 
   async function alternar(r: Reporte) {
-    await cambiarEstado(db, r.id, !r.resuelto);
+    await cambiarEstado(db, usuarioId, r.id, !r.resuelto);
     await cargar();
   }
 
@@ -68,7 +73,7 @@ export default function ReportesScreen() {
         text: 'Eliminar',
         style: 'destructive',
         onPress: async () => {
-          await eliminarReporte(db, r.id);
+          await eliminarReporte(db, usuarioId, r.id);
           await cargar();
         },
       },
@@ -77,7 +82,7 @@ export default function ReportesScreen() {
 
   async function elegirFiltro(f: Categoria | null) {
     await guardarFiltro(f); // 1. guardar en el disco
-    setFiltro(f);           // 2. refrescar el estado
+    setFiltro(f); // 2. refrescar el estado
   }
 
   return (
@@ -86,6 +91,7 @@ export default function ReportesScreen() {
         <TextInput
           style={styles.input}
           placeholder="¿Qué problema viste?"
+          placeholderTextColor={Colores.textoSuave}
           value={titulo}
           onChangeText={setTitulo}
         />
@@ -102,7 +108,13 @@ export default function ReportesScreen() {
             </Pressable>
           ))}
         </View>
-        <TextInput style={styles.input} placeholder="Barrio" value={barrio} onChangeText={setBarrio} />
+        <TextInput
+          style={styles.input}
+          placeholder="Barrio"
+          placeholderTextColor={Colores.textoSuave}
+          value={barrio}
+          onChangeText={setBarrio}
+        />
         {mensajeError !== '' && <Text style={styles.error}>{mensajeError}</Text>}
         <Pressable style={styles.boton} onPress={guardar}>
           <Text style={styles.textoBoton}>Guardar reporte</Text>
