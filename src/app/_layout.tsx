@@ -1,10 +1,12 @@
 import { Stack } from 'expo-router/stack';
 import { SQLiteProvider } from 'expo-sqlite';
+import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Colores } from '@/constants/colores';
 import { SesionProvider, useSesion } from '@/context/SesionContext';
 import { migrarBaseDeDatos } from '@/db/database';
+import { configurarNotificaciones } from '@/nativo/notificaciones';
 
 function NavegacionRaiz() {
   const { usuario, cargando } = useSesion();
@@ -35,6 +37,11 @@ function NavegacionRaiz() {
 }
 
 export default function RootLayout() {
+  // Manejador y canal de notificaciones, una sola vez al abrir la app
+  useEffect(() => {
+    configurarNotificaciones();
+  }, []);
+
   return (
     <SQLiteProvider databaseName="ecoreporte.db" onInit={migrarBaseDeDatos}>
       <SesionProvider>

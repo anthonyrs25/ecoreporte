@@ -17,12 +17,17 @@ export async function configurarNotificaciones(): Promise<void> {
     }),
   });
 
-  // Android necesita un canal para mostrar notificaciones
+  // Android necesita un canal para mostrar notificaciones.
+  // Expo Go no permite crear canales propios: si falla, se usa el canal por defecto.
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('reportes', {
-      name: 'Reportes',
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
+    try {
+      await Notifications.setNotificationChannelAsync('reportes', {
+        name: 'Reportes',
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    } catch {
+      console.log('Canal de notificaciones no disponible en Expo Go; se usa el canal por defecto.');
+    }
   }
 }
 
@@ -37,12 +42,16 @@ export async function pedirPermisoNotificaciones(): Promise<boolean> {
 
 /** Notificación local inmediata al guardar un reporte. */
 export async function notificarReporteGuardado(titulo: string, pendientes: number): Promise<void> {
-  if (!(await pedirPermisoNotificaciones())) return; // sin permiso: la app sigue funcionando
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title: 'Reporte guardado 🌱',
-      body: `"${titulo}". Tienes ${pendientes} ${pendientes === 1 ? 'reporte pendiente' : 'reportes pendientes'}.`,
-    },
-    trigger: null, // null = mostrar ahora
-  });
+  try {
+    if (!(await pedirPermisoNotificaciones())) return; // sin permiso: la app sigue funcionando
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Reporte guardado 🌱',
+        body: `"${titulo}". Tienes ${pendientes} ${pendientes === 1 ? 'reporte pendiente' : 'reportes pendientes'}.`,
+      },
+      trigger: null, // null = mostrar ahora
+    });
+  } catch {
+    console.log('No se pudo mostrar la notificación.'); // el reporte ya se guardó: no es grave
+  }
 }

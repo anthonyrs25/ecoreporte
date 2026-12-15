@@ -1,15 +1,19 @@
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { FotoYUbicacion } from '@/components/FotoYUbicacion';
 import ReporteItem from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
 import { useSesion } from '@/context/SesionContext';
 import {
-  cambiarEstado, CATEGORIAS, crearReporte, eliminarReporte, listarPorCategoria,
+  cambiarEstado, CATEGORIAS, contarPendientes, crearReporte, eliminarReporte, listarPorCategoria,
   listarReportes, validarReporte, type Categoria, type Reporte,
 } from '@/db/reportes';
+import { borrarFoto, guardarFotoPermanente } from '@/nativo/camara';
+import { notificarReporteGuardado } from '@/nativo/notificaciones';
+import type { Ubicacion } from '@/nativo/ubicacion';
 import { guardarFiltro, obtenerFiltro } from '@/storage/filtro';
 import { obtenerPerfil } from '@/storage/perfil';
 
@@ -22,7 +26,10 @@ export default function ReportesScreen() {
   const [titulo, setTitulo] = useState('');
   const [categoria, setCategoria] = useState<Categoria | null>(null);
   const [barrio, setBarrio] = useState('');
+  const [fotoUri, setFotoUri] = useState<string | null>(null);
+  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
   const [mensajeError, setMensajeError] = useState('');
+  const [guardando, setGuardando] = useState(false);
 
   const consultar = useCallback(
     () => (filtro ? listarPorCategoria(db, usuarioId, filtro) : listarReportes(db, usuarioId)),
@@ -57,6 +64,12 @@ export default function ReportesScreen() {
 
   const pendientes = reportes.filter((r) => !r.resuelto).length;
 
+  // El GPS también sugiere el barrio
+  function elegirUbicacion(u: Ubicacion | null) {
+    setUbicacion(u);
+    if (u?.barrio) setBarrio(u.barrio);
+  }
+
   async function guardar() {
     const datos = { titulo, categoria: categoria as Categoria, barrio };
     const error = validarReporte(datos);
@@ -64,11 +77,31 @@ export default function ReportesScreen() {
       setMensajeError(error);
       return;
     }
-    await crearReporte(db, usuarioId, datos); // 1. guardar en el disco
-    setTitulo('');
-    setCategoria(null);
-    setMensajeError('');
-    await cargar(); // 2. refrescar el estado
+    setGuardando(true);
+    try {
+      // 1. Copiar la foto a una carpeta permanente
+      const fotoGuardada = fotoUri ? guardarFotoPermanente(fotoUri) : null;
+      // 2. Guardar en SQLite (solo la ruta de la foto)
+      await crearReporte(db, usuarioId, {
+        ...datos,
+        fotoUri: fotoGuardada,
+        latitud: ubicacion?.latitud ?? null,
+        longitud: ubicacion?.longitud ?? null,
+      });
+      const tituloGuardado = titulo.trim();
+      setTitulo('');
+      setCategoria(null);
+      setFotoUri(null);
+      setUbicacion(null);
+      setMensajeError('');
+      await cargar();
+      // 3. Notificar
+      await notificarReporteGuardado(tituloGuardado, await contarPendientes(db, usuarioId));
+    } catch (e) {
+      setMensajeError(e instanceof Error ? e.message : 'No se pudo guardar el reporte.');
+    } finally {
+      setGuardando(false);
+    }
   }
 
   async function alternar(r: Reporte) {
@@ -84,6 +117,7 @@ export default function ReportesScreen() {
         style: 'destructive',
         onPress: async () => {
           await eliminarReporte(db, usuarioId, r.id);
+          borrarFoto(r.foto_uri); // no dejar archivos sueltos
           await cargar();
         },
       },
@@ -95,8 +129,9 @@ export default function ReportesScreen() {
     setFiltro(f); // 2. refrescar el estado
   }
 
-  return (
-    <View style={styles.contenedor}>
+  // Formulario, filtro y resumen: van arriba de la lista y se desplazan con ella
+  const encabezado = (
+    <View>
       <View style={styles.formulario}>
         <TextInput
           style={styles.input}
@@ -125,18 +160,22 @@ export default function ReportesScreen() {
           value={barrio}
           onChangeText={setBarrio}
         />
+        <FotoYUbicacion
+          fotoUri={fotoUri}
+          onFoto={setFotoUri}
+          ubicacion={ubicacion}
+          onUbicacion={elegirUbicacion}
+          onError={setMensajeError}
+        />
         {mensajeError !== '' && <Text style={styles.error}>{mensajeError}</Text>}
-        <Pressable style={styles.boton} onPress={guardar}>
-          <Text style={styles.textoBoton}>Guardar reporte</Text>
+        <Pressable style={[styles.boton, guardando && styles.botonDeshabilitado]} onPress={guardar} disabled={guardando}>
+          {guardando ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.textoBoton}>Guardar reporte</Text>}
         </Pressable>
       </View>
 
       <Text style={styles.subtitulo}>Filtrar lista</Text>
       <View style={styles.chips}>
-        <Pressable
-          onPress={() => elegirFiltro(null)}
-          style={[styles.chip, filtro === null && styles.chipActivo]}
-        >
+        <Pressable onPress={() => elegirFiltro(null)} style={[styles.chip, filtro === null && styles.chipActivo]}>
           <Text style={filtro === null ? styles.textoChipActivo : styles.textoChip}>Todas</Text>
         </Pressable>
         {CATEGORIAS.map((c) => (
@@ -155,26 +194,32 @@ export default function ReportesScreen() {
       <Text style={styles.resumen}>
         {reportes.length} reportes · {pendientes} pendientes
       </Text>
-
-      <FlatList
-        data={reportes}
-        keyExtractor={(r) => String(r.id)}
-        renderItem={({ item }) => (
-          <ReporteItem reporte={item} onAlternar={alternar} onEliminar={confirmarEliminar} />
-        )}
-        ListEmptyComponent={
-          <Text style={styles.vacio}>
-            {filtro ? 'No hay reportes en esta categoría.' : 'Aún no hay reportes.'}
-          </Text>
-        }
-        contentContainerStyle={{ paddingBottom: 24 }}
-      />
     </View>
+  );
+
+  return (
+    <FlatList
+      style={styles.pantalla}
+      contentContainerStyle={styles.contenido}
+      data={reportes}
+      keyExtractor={(r) => String(r.id)}
+      ListHeaderComponent={encabezado}
+      keyboardShouldPersistTaps="handled"
+      renderItem={({ item }) => (
+        <ReporteItem reporte={item} onAlternar={alternar} onEliminar={confirmarEliminar} />
+      )}
+      ListEmptyComponent={
+        <Text style={styles.vacio}>
+          {filtro ? 'No hay reportes en esta categoría.' : 'Aún no hay reportes.'}
+        </Text>
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  contenedor: { flex: 1, backgroundColor: Colores.fondo, padding: 16 },
+  pantalla: { flex: 1, backgroundColor: Colores.fondo },
+  contenido: { padding: 16, paddingBottom: 24 },
   formulario: {
     backgroundColor: Colores.tarjeta, borderRadius: 12, padding: 12,
     borderWidth: 1, borderColor: Colores.borde, gap: 10,
@@ -193,6 +238,7 @@ const styles = StyleSheet.create({
   textoChipActivo: { color: '#FFFFFF' },
   error: { color: Colores.error },
   boton: { backgroundColor: Colores.primario, borderRadius: 8, padding: 12, alignItems: 'center' },
+  botonDeshabilitado: { opacity: 0.5 },
   textoBoton: { color: '#FFFFFF', fontWeight: 'bold' },
   subtitulo: { marginTop: 16, marginBottom: 8, fontWeight: '600', color: Colores.texto },
   resumen: { marginVertical: 12, color: Colores.textoSuave },
