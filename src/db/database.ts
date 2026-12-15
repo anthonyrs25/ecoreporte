@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 // Versión actual del esquema. Súbela cada vez que cambies las tablas.
-const VERSION_BD = 2;
+const VERSION_BD = 3;
 
 export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
   const fila = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -44,6 +44,16 @@ export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
       ALTER TABLE reportes ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id);
     `);
     versionActual = 2;
+  }
+
+  // Versión 3 · Semana 9: foto y ubicación de cada reporte
+  if (versionActual < 3) {
+    await db.execAsync(`
+      ALTER TABLE reportes ADD COLUMN foto_uri TEXT;
+      ALTER TABLE reportes ADD COLUMN latitud REAL;
+      ALTER TABLE reportes ADD COLUMN longitud REAL;
+    `);
+    versionActual = 3;
   }
 
   await db.execAsync(`PRAGMA user_version = ${VERSION_BD}`);
