@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 // Versión actual del esquema. Súbela cada vez que cambies las tablas.
-const VERSION_BD = 3;
+const VERSION_BD = 4;
 
 export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
   const fila = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -54,6 +54,14 @@ export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
       ALTER TABLE reportes ADD COLUMN longitud REAL;
     `);
     versionActual = 3;
+  }
+
+  // Versión 4 · Semana 10: id del reporte en Supabase. NULL = aún no publicado
+  if (versionActual < 4) {
+    await db.execAsync(`
+      ALTER TABLE reportes ADD COLUMN remoto_id INTEGER;
+    `);
+    versionActual = 4;
   }
 
   await db.execAsync(`PRAGMA user_version = ${VERSION_BD}`);

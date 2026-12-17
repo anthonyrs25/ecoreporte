@@ -21,6 +21,7 @@ type FilaReporte = {
   foto_uri: string | null;
   latitud: number | null;
   longitud: number | null;
+  remoto_id: number | null; // semana 10: id en Supabase (null = no publicado)
 };
 
 // Así la usa la app (resuelto es boolean)
@@ -105,7 +106,17 @@ export async function cambiarEstado(
   );
 }
 
-// DELETE: solo el dueño puede borrar
+// Semana 10: guarda el id que devolvió Supabase al publicar
+export async function marcarPublicado(
+  db: SQLiteDatabase,
+  usuarioId: number,
+  id: number,
+  remotoId: number
+): Promise<void> {
+  await db.runAsync('UPDATE reportes SET remoto_id = ? WHERE id = ? AND usuario_id = ?', remotoId, id, usuarioId);
+}
+
+// DELETE: solo el dueño puede borrar (solo en el celular, no en la nube)
 export async function eliminarReporte(db: SQLiteDatabase, usuarioId: number, id: number): Promise<void> {
   await db.runAsync('DELETE FROM reportes WHERE id = ? AND usuario_id = ?', id, usuarioId);
 }

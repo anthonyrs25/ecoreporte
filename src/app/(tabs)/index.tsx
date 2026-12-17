@@ -9,11 +9,12 @@ import { Colores } from '@/constants/colores';
 import { useSesion } from '@/context/SesionContext';
 import {
   cambiarEstado, CATEGORIAS, contarPendientes, crearReporte, eliminarReporte, listarPorCategoria,
-  listarReportes, validarReporte, type Categoria, type Reporte,
+  listarReportes, marcarPublicado, validarReporte, type Categoria, type Reporte,
 } from '@/db/reportes';
 import { borrarFoto, guardarFotoPermanente } from '@/nativo/camara';
 import { notificarReporteGuardado } from '@/nativo/notificaciones';
 import type { Ubicacion } from '@/nativo/ubicacion';
+import { mensajeDeError, publicarReporte } from '@/servicios/reportesNube';
 import { guardarFiltro, obtenerFiltro } from '@/storage/filtro';
 import { obtenerPerfil } from '@/storage/perfil';
 
@@ -30,6 +31,8 @@ export default function ReportesScreen() {
   const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
   const [mensajeError, setMensajeError] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [publicandoId, setPublicandoId] = useState<number | null>(null); // semana 10
+  const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null); // semana 10
 
   const consultar = useCallback(
     () => (filtro ? listarPorCategoria(db, usuarioId, filtro) : listarReportes(db, usuarioId)),
@@ -47,7 +50,7 @@ export default function ReportesScreen() {
     };
   }, [consultar]);
 
-  // Después de crear, marcar o eliminar
+  // Después de crear, marcar, publicar o eliminar
   async function cargar() {
     setReportes(await consultar());
   }
@@ -109,6 +112,22 @@ export default function ReportesScreen() {
     await cargar();
   }
 
+  // Semana 10: subir el reporte a Supabase. Si falla, el reporte sigue en SQLite.
+  async function publicar(r: Reporte) {
+    setPublicandoId(r.id);
+    setAviso(null);
+    try {
+      const remotoId = await publicarReporte(r);
+      await marcarPublicado(db, usuarioId, r.id, remotoId);
+      setAviso({ texto: `☁️ "${r.titulo}" ya está en el mapa de la comunidad.`, ok: true });
+      await cargar();
+    } catch (e) {
+      setAviso({ texto: mensajeDeError(e), ok: false });
+    } finally {
+      setPublicandoId(null);
+    }
+  }
+
   function confirmarEliminar(r: Reporte) {
     Alert.alert('Eliminar reporte', `¿Eliminar "${r.titulo}"?`, [
       { text: 'Cancelar', style: 'cancel' },
@@ -129,7 +148,7 @@ export default function ReportesScreen() {
     setFiltro(f); // 2. refrescar el estado
   }
 
-  // Formulario, filtro y resumen: van arriba de la lista y se desplazan con ella
+  // Formulario, filtro, resumen y aviso: van arriba de la lista y se desplazan con ella
   const encabezado = (
     <View>
       <View style={styles.formulario}>
@@ -194,6 +213,8 @@ export default function ReportesScreen() {
       <Text style={styles.resumen}>
         {reportes.length} reportes · {pendientes} pendientes
       </Text>
+
+      {aviso && <Text style={[styles.aviso, { color: aviso.ok ? Colores.exito : Colores.error }]}>{aviso.texto}</Text>}
     </View>
   );
 
@@ -206,7 +227,13 @@ export default function ReportesScreen() {
       ListHeaderComponent={encabezado}
       keyboardShouldPersistTaps="handled"
       renderItem={({ item }) => (
-        <ReporteItem reporte={item} onAlternar={alternar} onEliminar={confirmarEliminar} />
+        <ReporteItem
+          reporte={item}
+          onAlternar={alternar}
+          onEliminar={confirmarEliminar}
+          onPublicar={publicar}
+          publicando={publicandoId === item.id}
+        />
       )}
       ListEmptyComponent={
         <Text style={styles.vacio}>
@@ -242,5 +269,6 @@ const styles = StyleSheet.create({
   textoBoton: { color: '#FFFFFF', fontWeight: 'bold' },
   subtitulo: { marginTop: 16, marginBottom: 8, fontWeight: '600', color: Colores.texto },
   resumen: { marginVertical: 12, color: Colores.textoSuave },
+  aviso: { marginBottom: 10, fontSize: 13, fontWeight: '600' },
   vacio: { textAlign: 'center', color: Colores.textoSuave, marginTop: 24 },
 });
